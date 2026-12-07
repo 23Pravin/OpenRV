@@ -881,7 +881,12 @@ namespace IPCore
 
                 // ── Build QFont ───────────────────────────────────────────────
                 QFont qfont;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
                 const QStringList families = QFontDatabase::families();
+#else
+                // Qt 5 (VFX CY2023): families() is an instance method.
+                const QStringList families = QFontDatabase().families();
+#endif
                 const QString qfamily = QString::fromStdString(effectiveFontFamily);
                 if (!qfamily.isEmpty() && families.contains(qfamily))
                 {
