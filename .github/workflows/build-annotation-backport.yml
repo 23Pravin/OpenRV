@@ -13,10 +13,10 @@ on:
       - backport/4.0-annotations-on-3.1.0
 
 env:
-  QT_VERSION: '5.15.2'
-  CMAKE_VERSION: '3.31.6'
-  VFX_PLATFORM: 'CY2023'
-  BUILD_TYPE: 'Release'
+  RVB_QT_VERSION: '5.15.2'
+  RVB_CMAKE_VERSION: '3.31.6'
+  RVB_VFX_PLATFORM: 'CY2023'
+  RVB_BUILD_TYPE: 'Release'
   QT5_MODULES: 'debug_info qtcharts qtdatavis3d qtlottie qtnetworkauth qtquick3d qtquicktimeline qtscript qtwebengine qtwebglplugin'
   ROCKY_QT5_ARCHIVES: 'icu qt3d qtbase qtconnectivity qtdeclarative qtgraphicaleffects qtimageformats qtlocation qtmultimedia qtquickcontrols qtquickcontrols2 qtremoteobjects qtscxml qtsensors qtsvg qttools qttranslations qtwayland qtwebchannel qtwebsockets qtwebview qtx11extras qtxmlpatterns'
   WINDOWS_QT5_ARCHIVES: 'd3dcompiler_47 opengl32sw qt3d qtactiveqt qtbase qtconnectivity qtdeclarative qtgraphicaleffects qtimageformats qtlocation qtmultimedia qtquickcontrols qtquickcontrols2 qtremoteobjects qtscxml qtsensors qtsvg qttools qttranslations qtwebchannel qtwebsockets qtwebview qtwinextras qtxmlpatterns'
@@ -90,15 +90,15 @@ jobs:
           wget -q https://github.com/ninja-build/ninja/releases/download/v1.12.1/ninja-linux.zip
           unzip -q ninja-linux.zip -d ./ninja
           echo "$(pwd)/ninja" >> $GITHUB_PATH
-          curl -sSL -o cmake.tar.gz https://github.com/Kitware/CMake/releases/download/v${CMAKE_VERSION}/cmake-${CMAKE_VERSION}-Linux-x86_64.tar.gz
+          curl -sSL -o cmake.tar.gz https://github.com/Kitware/CMake/releases/download/v${RVB_CMAKE_VERSION}/cmake-${RVB_CMAKE_VERSION}-Linux-x86_64.tar.gz
           tar -xzf cmake.tar.gz
-          mv cmake-${CMAKE_VERSION}-linux-x86_64 ./cmake-${CMAKE_VERSION}
-          echo "$(pwd)/cmake-${CMAKE_VERSION}/bin" >> $GITHUB_PATH
+          mv cmake-${RVB_CMAKE_VERSION}-linux-x86_64 ./cmake-${RVB_CMAKE_VERSION}
+          echo "$(pwd)/cmake-${RVB_CMAKE_VERSION}/bin" >> $GITHUB_PATH
 
-      - name: Install Qt ${{ env.QT_VERSION }}
+      - name: Install Qt ${{ env.RVB_QT_VERSION }}
         uses: jurplel/install-qt-action@v4
         with:
-          version: ${{ env.QT_VERSION }}
+          version: ${{ env.RVB_QT_VERSION }}
           host: 'linux'
           target: 'desktop'
           arch: 'gcc_64'
@@ -123,20 +123,20 @@ jobs:
 
       - name: Configure OpenRV
         run: |
-          export QT_HOME="$GITHUB_WORKSPACE/deps/Qt/${QT_VERSION}/gcc_64"
-          cmake -B _build -G "Ninja" -DCMAKE_BUILD_TYPE=${BUILD_TYPE} -DRV_DEPS_QT_LOCATION=$QT_HOME -DRV_VFX_PLATFORM=${VFX_PLATFORM}
+          export QT_HOME="$GITHUB_WORKSPACE/deps/Qt/${RVB_QT_VERSION}/gcc_64"
+          cmake -B _build -G "Ninja" -DCMAKE_BUILD_TYPE=${RVB_BUILD_TYPE} -DRV_DEPS_QT_LOCATION=$QT_HOME -DRV_VFX_PLATFORM=${RVB_VFX_PLATFORM}
 
       - name: Build OpenRV dependencies
-        run: cmake --build _build --config ${BUILD_TYPE} --target dependencies --parallel=$(nproc)
+        run: cmake --build _build --config ${RVB_BUILD_TYPE} --target dependencies --parallel=$(nproc)
 
       - name: Build OpenRV main executable
-        run: cmake --build _build --config ${BUILD_TYPE} --target main_executable --parallel=$(nproc)
+        run: cmake --build _build --config ${RVB_BUILD_TYPE} --target main_executable --parallel=$(nproc)
 
       - name: Free space before install
         run: rm -rf _build/RV_DEPS_* _build/_deps
 
       - name: Install OpenRV
-        run: cmake --install _build --prefix "$GITHUB_WORKSPACE/_install" --config ${BUILD_TYPE}
+        run: cmake --install _build --prefix "$GITHUB_WORKSPACE/_install" --config ${RVB_BUILD_TYPE}
 
       - name: Package
         run: |
@@ -217,8 +217,8 @@ jobs:
         with:
           toolchain: stable
 
-      - name: Install CMake ${{ env.CMAKE_VERSION }}
-        run: choco install cmake --version=${{ env.CMAKE_VERSION }} --allow-downgrade
+      - name: Install CMake ${{ env.RVB_CMAKE_VERSION }}
+        run: choco install cmake --version=${{ env.RVB_CMAKE_VERSION }} --allow-downgrade
 
       - name: Set up msys2 environment
         shell: msys2 {0}
@@ -235,10 +235,10 @@ jobs:
           python --version
           rustc --version || echo "WARNING: Rust not found in msys2 PATH"
 
-      - name: Install Qt ${{ env.QT_VERSION }}
+      - name: Install Qt ${{ env.RVB_QT_VERSION }}
         uses: jurplel/install-qt-action@v4
         with:
-          version: ${{ env.QT_VERSION }}
+          version: ${{ env.RVB_QT_VERSION }}
           host: 'windows'
           target: 'desktop'
           arch: 'win64_msvc2019_64'
@@ -260,20 +260,20 @@ jobs:
       - name: Configure OpenRV
         shell: msys2 {0}
         run: |
-          export QT_HOME=c:/Qt/${QT_VERSION}/msvc2019_64
-          cmake -B _build -G "Visual Studio 17 2022" -A x64 -DRV_DEPS_WIN_PERL_ROOT=c:/Strawberry/perl/bin -DCMAKE_BUILD_TYPE=${BUILD_TYPE} -DRV_DEPS_QT_LOCATION=$QT_HOME -DRV_VFX_PLATFORM=${VFX_PLATFORM}
+          export QT_HOME=c:/Qt/${RVB_QT_VERSION}/msvc2019_64
+          cmake -B _build -G "Visual Studio 17 2022" -A x64 -DRV_DEPS_WIN_PERL_ROOT=c:/Strawberry/perl/bin -DCMAKE_BUILD_TYPE=${RVB_BUILD_TYPE} -DRV_DEPS_QT_LOCATION=$QT_HOME -DRV_VFX_PLATFORM=${RVB_VFX_PLATFORM}
 
       - name: Build OpenRV dependencies
         shell: msys2 {0}
-        run: cmake --build _build --config ${BUILD_TYPE} --target dependencies --parallel=$(nproc)
+        run: cmake --build _build --config ${RVB_BUILD_TYPE} --target dependencies --parallel=$(nproc)
 
       - name: Build OpenRV main executable
         shell: msys2 {0}
-        run: cmake --build _build --config ${BUILD_TYPE} --target main_executable --parallel=$(nproc)
+        run: cmake --build _build --config ${RVB_BUILD_TYPE} --target main_executable --parallel=$(nproc)
 
       - name: Install OpenRV
         shell: msys2 {0}
-        run: cmake --install _build --prefix $(pwd)/OpenRV-3.1.0-annotations-windows-CY2023 --config ${BUILD_TYPE}
+        run: cmake --install _build --prefix $(pwd)/OpenRV-3.1.0-annotations-windows-CY2023 --config ${RVB_BUILD_TYPE}
 
       - name: Upload Windows build
         uses: actions/upload-artifact@v4
