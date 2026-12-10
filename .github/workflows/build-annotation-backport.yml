@@ -255,7 +255,13 @@ jobs:
 
       - name: Install Python dependencies
         shell: msys2 {0}
-        run: python3 -m pip install --user --upgrade -r ./requirements.txt
+        # RV's own Python 3.10 sees this user site. aqtinstall already put
+        # backports.zstd in the system site, so pyzstd's dependency is missing
+        # from the user site; pip then prints "ERROR: ...", which MSBuild
+        # turns into a failed build step. Install it in the user site too.
+        run: |
+          python3 -m pip install --user --upgrade -r ./requirements.txt
+          python3 -m pip install --user --ignore-installed backports.zstd
 
       - name: Configure OpenRV
         shell: msys2 {0}
