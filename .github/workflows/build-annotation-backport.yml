@@ -1,0 +1,284 @@
+# Builds OpenRV 3.1.0 + the 4.0 annotation tools (Release, VFX CY2023) for
+# Rocky Linux 8 and Windows, and uploads each installed app as an artifact.
+# Steps are taken from the v3.1.0 ci.yml, without the AcademySoftwareFoundation
+# owner check so it runs on a fork. Start it from the Actions tab
+# ("Build annotation backport" > Run workflow) or by pushing to this branch.
+
+name: Build annotation backport
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - backport/4.0-annotations-on-3.1.0
+
+env:
+  QT_VERSION: '5.15.2'
+  CMAKE_VERSION: '3.31.6'
+  VFX_PLATFORM: 'CY2023'
+  BUILD_TYPE: 'Release'
+  QT5_MODULES: 'debug_info qtcharts qtdatavis3d qtlottie qtnetworkauth qtquick3d qtquicktimeline qtscript qtwebengine qtwebglplugin'
+  ROCKY_QT5_ARCHIVES: 'icu qt3d qtbase qtconnectivity qtdeclarative qtgraphicaleffects qtimageformats qtlocation qtmultimedia qtquickcontrols qtquickcontrols2 qtremoteobjects qtscxml qtsensors qtsvg qttools qttranslations qtwayland qtwebchannel qtwebsockets qtwebview qtx11extras qtxmlpatterns'
+  WINDOWS_QT5_ARCHIVES: 'd3dcompiler_47 opengl32sw qt3d qtactiveqt qtbase qtconnectivity qtdeclarative qtgraphicaleffects qtimageformats qtlocation qtmultimedia qtquickcontrols qtquickcontrols2 qtremoteobjects qtscxml qtsensors qtsvg qttools qttranslations qtwebchannel qtwebsockets qtwebview qtwinextras qtxmlpatterns'
+
+jobs:
+  linux:
+    name: 'Rocky Linux 8 CY2023 Release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    container:
+      image: amd64/rockylinux:8
+      volumes:
+        - /usr/local/lib/android:/github/home/android
+        - /usr/share/dotnet:/github/home/dotnet
+        - /opt/ghc:/github/home/ghc
+        - /usr/local/.ghcup:/github/home/.ghcup
+        - /usr/local/graalvm:/github/home/graalvm
+        - /usr/local/share/powershell:/github/home/powershell
+        - /usr/local/share/chromium:/github/home/chromium
+        - /usr/local/lib/node_modules:/github/home/node_modules
+        - /opt/hostedtoolcache/CodeQL:/github/home/CodeQL
+        - /usr/local/share/boost:/github/home/boost
+    steps:
+      - name: Free disk space on the host
+        run: |
+          rm -rf /github/home/android /github/home/dotnet /github/home/ghc /github/home/.ghcup \
+                 /github/home/graalvm /github/home/powershell /github/home/chromium \
+                 /github/home/node_modules /github/home/CodeQL /github/home/boost || true
+          df -h /
+
+      - name: Install system dependencies
+        run: |
+          for i in 1 2 3 4 5; do
+            if dnf install -y epel-release && \
+               dnf config-manager --set-enabled powertools devel && \
+               dnf groupinstall "Development Tools" -y && \
+               dnf install -y alsa-lib-devel autoconf automake avahi-compat-libdns_sd-devel bison bzip2-devel cmake-gui curl-devel flex gcc gcc-c++ git libXcomposite libXi-devel libaio-devel libffi-devel nasm ncurses-devel nss libtool libxkbcommon libXcomposite libXdamage libXrandr libXtst libXcursor mesa-libOSMesa mesa-libOSMesa-devel meson openssl-devel patch pulseaudio-libs pulseaudio-libs-glib2 ocl-icd ocl-icd-devel opencl-headers qt5-qtbase-devel readline-devel sqlite-devel systemd-devel tcl-devel tcsh tk-devel yasm zip zlib-devel wget patchelf pcsc-lite libxkbfile perl-IPC-Cmd && \
+               dnf install -y libX11-devel libXext-devel libXrender-devel libXrandr-devel libXcursor-devel libXi-devel libXxf86vm-devel libxkbcommon-devel && \
+               dnf install -y xz-devel mesa-libGLU mesa-libGLU-devel gcc-toolset-11-toolchain && \
+               dnf clean all; then exit 0; fi
+            echo "Attempt $i failed, retrying"; sleep 5
+          done
+          exit 1
+
+      - name: Enable GCC 11
+        run: |
+          echo "/opt/rh/gcc-toolset-11/root/usr/bin" >> $GITHUB_PATH
+          echo "CC=/opt/rh/gcc-toolset-11/root/usr/bin/gcc" >> $GITHUB_ENV
+          echo "CXX=/opt/rh/gcc-toolset-11/root/usr/bin/g++" >> $GITHUB_ENV
+
+      - name: Check out repository code
+        uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # 4.1.7
+        with:
+          submodules: recursive
+
+      - name: Add repository as safe directory
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Install pyenv and Python 3.10
+        run: |
+          curl https://pyenv.run | bash
+          export PYENV_ROOT="$HOME/.pyenv"
+          export PATH="$PYENV_ROOT/shims:$PYENV_ROOT/bin:$PATH"
+          pyenv install 3.10.13
+          pyenv global 3.10.13
+          echo "$PYENV_ROOT/shims" >> $GITHUB_PATH
+          echo "$PYENV_ROOT/bin" >> $GITHUB_PATH
+
+      - name: Install Ninja and CMake
+        run: |
+          wget -q https://github.com/ninja-build/ninja/releases/download/v1.12.1/ninja-linux.zip
+          unzip -q ninja-linux.zip -d ./ninja
+          echo "$(pwd)/ninja" >> $GITHUB_PATH
+          curl -sSL -o cmake.tar.gz https://github.com/Kitware/CMake/releases/download/v${CMAKE_VERSION}/cmake-${CMAKE_VERSION}-Linux-x86_64.tar.gz
+          tar -xzf cmake.tar.gz
+          mv cmake-${CMAKE_VERSION}-linux-x86_64 ./cmake-${CMAKE_VERSION}
+          echo "$(pwd)/cmake-${CMAKE_VERSION}/bin" >> $GITHUB_PATH
+
+      - name: Install Qt ${{ env.QT_VERSION }}
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          host: 'linux'
+          target: 'desktop'
+          arch: 'gcc_64'
+          dir: "${{ github.workspace }}/deps"
+          install-deps: 'false'
+          modules: ${{ env.QT5_MODULES }}
+          archives: ${{ env.ROCKY_QT5_ARCHIVES }}
+          cache: false
+          setup-python: 'false'
+          tools: 'tools_qtcreator'
+          set-env: 'true'
+          tools-only: 'false'
+          aqtversion: '==3.2.*'
+
+      - name: Install Python dependencies
+        run: python3 -m pip install --user --upgrade -r requirements.txt
+
+      - name: Install Rust toolchain
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+          echo "$HOME/.cargo/bin" >> $GITHUB_PATH
+
+      - name: Configure OpenRV
+        run: |
+          export QT_HOME="$GITHUB_WORKSPACE/deps/Qt/${QT_VERSION}/gcc_64"
+          cmake -B _build -G "Ninja" -DCMAKE_BUILD_TYPE=${BUILD_TYPE} -DRV_DEPS_QT_LOCATION=$QT_HOME -DRV_VFX_PLATFORM=${VFX_PLATFORM}
+
+      - name: Build OpenRV dependencies
+        run: cmake --build _build --config ${BUILD_TYPE} --target dependencies --parallel=$(nproc)
+
+      - name: Build OpenRV main executable
+        run: cmake --build _build --config ${BUILD_TYPE} --target main_executable --parallel=$(nproc)
+
+      - name: Free space before install
+        run: rm -rf _build/RV_DEPS_* _build/_deps
+
+      - name: Install OpenRV
+        run: cmake --install _build --prefix "$GITHUB_WORKSPACE/_install" --config ${BUILD_TYPE}
+
+      - name: Package
+        run: |
+          mv _install OpenRV-3.1.0-annotations-rocky8-CY2023
+          tar -czf OpenRV-3.1.0-annotations-rocky8-CY2023.tar.gz OpenRV-3.1.0-annotations-rocky8-CY2023
+
+      - name: Upload Linux build
+        uses: actions/upload-artifact@v4
+        with:
+          name: OpenRV-3.1.0-annotations-rocky8-CY2023
+          path: OpenRV-3.1.0-annotations-rocky8-CY2023.tar.gz
+          compression-level: 0
+          retention-days: 30
+
+  windows:
+    name: 'Windows CY2023 Release'
+    runs-on: windows-2022
+    timeout-minutes: 360
+    steps:
+      - name: Check out repository code
+        uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # 4.1.7
+        with:
+          submodules: recursive
+
+      - name: Install MSVC components 14.40.17.10.x86.x64
+        run: |
+          Set-Location "C:\Program Files (x86)\Microsoft Visual Studio\Installer\"
+          $InstallPath = "C:\Program Files\Microsoft Visual Studio\2022\Enterprise"
+          $components = @(
+            "Microsoft.VisualStudio.Component.VC.14.40.17.10.x86.x64"
+            "Microsoft.VisualStudio.Component.VC.14.40.17.10.x86.x64.Spectre"
+          )
+          [string]$workloadArgs = $components | ForEach-Object {" --add " +  $_}
+          $Arguments = ('/c', "vs_installer.exe", 'modify', '--installPath', "`"$InstallPath`"",$workloadArgs, '--quiet', '--norestart', '--nocache')
+          # should be run twice
+          Start-Process -FilePath cmd.exe -ArgumentList $Arguments -Wait -PassThru -WindowStyle Hidden
+          Start-Process -FilePath cmd.exe -ArgumentList $Arguments -Wait -PassThru -WindowStyle Hidden
+
+      - name: Set up MSVC 14.40.33807
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          toolset: '14.40.33807'
+          arch: 'x86_64'
+
+      - name: Setup msys2 and install dependencies
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          cache: false
+          install: >-
+            mingw-w64-x86_64-autotools
+            mingw-w64-x86_64-cmake
+            mingw-w64-x86_64-cmake-cmcldeps
+            mingw-w64-x86_64-glew
+            mingw-w64-x86_64-libarchive
+            mingw-w64-x86_64-make
+            mingw-w64-x86_64-meson
+            mingw-w64-x86_64-toolchain
+            autoconf
+            automake
+            bison
+            flex
+            git
+            libtool
+            nasm
+            p7zip
+            patch
+            unzip
+            zip
+
+      - name: Activate Python 3.10
+        uses: actions/setup-python@f677139bbe7f9c59b41e40162b753c062f5d49a3 # 5.2.0
+        with:
+          python-version: '3.10'
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@0b1efabc08b657293548b77fb76cc02d26091c7e
+        with:
+          toolchain: stable
+
+      - name: Install CMake ${{ env.CMAKE_VERSION }}
+        run: choco install cmake --version=${{ env.CMAKE_VERSION }} --allow-downgrade
+
+      - name: Set up msys2 environment
+        shell: msys2 {0}
+        run: |
+          PYDIR=$(cygpath -u "$pythonLocation")
+          echo "export PATH=\"/c/Program Files/CMake/bin:$PYDIR:/c/msys64/mingw64/bin:\$PATH:/c/Strawberry/c/bin:/c/Strawberry/perl/site/bin:/c/Strawberry/perl/bin\"" >> ~/.bash_profile
+          echo "export ACLOCAL_PATH=/c/msys64/usr/share/aclocal" >> ~/.bash_profile
+          echo "export PATH=\"/c/Users/runneradmin/.cargo/bin:\$PATH\"" >> ~/.bash_profile
+
+      - name: Display environment
+        shell: msys2 {0}
+        run: |
+          which python cmake
+          python --version
+          rustc --version || echo "WARNING: Rust not found in msys2 PATH"
+
+      - name: Install Qt ${{ env.QT_VERSION }}
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          host: 'windows'
+          target: 'desktop'
+          arch: 'win64_msvc2019_64'
+          dir: "c:/"
+          install-deps: 'false'
+          modules: ${{ env.QT5_MODULES }}
+          archives: ${{ env.WINDOWS_QT5_ARCHIVES }}
+          cache: false
+          setup-python: 'false'
+          tools: 'tools_qtcreator'
+          set-env: 'true'
+          tools-only: 'false'
+          aqtversion: '==3.2.*'
+
+      - name: Install Python dependencies
+        shell: msys2 {0}
+        run: python3 -m pip install --user --upgrade -r ./requirements.txt
+
+      - name: Configure OpenRV
+        shell: msys2 {0}
+        run: |
+          export QT_HOME=c:/Qt/${QT_VERSION}/msvc2019_64
+          cmake -B _build -G "Visual Studio 17 2022" -A x64 -DRV_DEPS_WIN_PERL_ROOT=c:/Strawberry/perl/bin -DCMAKE_BUILD_TYPE=${BUILD_TYPE} -DRV_DEPS_QT_LOCATION=$QT_HOME -DRV_VFX_PLATFORM=${VFX_PLATFORM}
+
+      - name: Build OpenRV dependencies
+        shell: msys2 {0}
+        run: cmake --build _build --config ${BUILD_TYPE} --target dependencies --parallel=$(nproc)
+
+      - name: Build OpenRV main executable
+        shell: msys2 {0}
+        run: cmake --build _build --config ${BUILD_TYPE} --target main_executable --parallel=$(nproc)
+
+      - name: Install OpenRV
+        shell: msys2 {0}
+        run: cmake --install _build --prefix $(pwd)/OpenRV-3.1.0-annotations-windows-CY2023 --config ${BUILD_TYPE}
+
+      - name: Upload Windows build
+        uses: actions/upload-artifact@v4
+        with:
+          name: OpenRV-3.1.0-annotations-windows-CY2023
+          path: OpenRV-3.1.0-annotations-windows-CY2023
+          retention-days: 30
