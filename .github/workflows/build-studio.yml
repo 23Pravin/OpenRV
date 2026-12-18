@@ -1,0 +1,113 @@
+# Builds OpenRV 4.1.1 (Release, VFX CY2025) for Windows and Rocky Linux 9 with the
+# non-free FFmpeg codecs enabled (DNxHD, ProRes, DV, QuickTime RLE, VP9, AAC,
+# AC-3/E-AC-3), and uploads each installed app as a workflow artifact.
+# It reuses upstream's own build actions (.github/actions/build-*), which add the
+# codec options only when RVB_FFMPEG_DECODERS / RVB_FFMPEG_ENCODERS are set.
+# Make sure your studio holds the licences these formats need.
+# Start it from the Actions tab ("Build studio OpenRV" > Run workflow) or by
+# pushing to this branch.
+
+name: Build studio OpenRV
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - studio/openrv-4.1.1
+
+env:
+  RVB_FFMPEG_DECODERS: 'aac;aac_at;aac_fixed;aac_latm;ac3;ac3_fixed;eac3;bink;binkaudio_dct;binkaudio_rdft;dnxhd;dvvideo;prores;prores_raw;qtrle;vp9;vp9_cuvid;vp9_mediacodec;vp9_qsv;vp9_rkmpp;vp9_v4l2m2m'
+  RVB_FFMPEG_ENCODERS: 'aac;aac_mf;dnxhd;dvvideo;prores;qtrle;vp9_qsv;vp9_vaapi'
+
+jobs:
+  windows:
+    name: 'Windows CY2025 Release'
+    runs-on: windows-2022
+    timeout-minutes: 360
+    env:
+      SCCACHE_GHA_ENABLED: false
+    steps:
+      - name: Check out repository code
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # 6.0.2
+        with:
+          submodules: recursive
+
+      - uses: ./.github/actions/build-windows
+        with:
+          build-type: 'Release'
+          qt-version: '6.5.3'
+          python-version: '3.11'
+          cmake-version: '3.31.6'
+          vfx-platform: 'CY2025'
+          msvc-component: '14.40.17.10.x86.x64'
+          msvc-compiler: '14.40.33807'
+
+      - name: Name the install folder
+        shell: bash
+        run: mv _install OpenRV-4.1.1-windows-CY2025
+
+      - name: Upload Windows build
+        uses: actions/upload-artifact@v4
+        with:
+          name: OpenRV-4.1.1-windows-CY2025
+          path: OpenRV-4.1.1-windows-CY2025
+          retention-days: 30
+
+  linux:
+    name: 'Rocky Linux 9 CY2025 Release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    container:
+      image: amd64/rockylinux:9
+      # amd64/rockylinux:9 stopped setting PATH in its image config, so steps that add to GITHUB_PATH lost /usr/bin.
+      env:
+        PATH: /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+      volumes:
+        - /usr/local/lib/android:/github/home/android
+        - /usr/share/dotnet:/github/home/dotnet
+        - /opt/ghc:/github/home/ghc
+        - /usr/local/.ghcup:/github/home/.ghcup
+        - /usr/local/graalvm:/github/home/graalvm
+        - /usr/local/share/powershell:/github/home/powershell
+        - /usr/local/share/chromium:/github/home/chromium
+        - /usr/local/lib/node_modules:/github/home/node_modules
+        - /opt/hostedtoolcache:/github/home/hostedtoolcache
+        - /usr/local/share/boost:/github/home/boost
+        - /usr/share/swift:/github/home/swift
+        - /usr/share/miniconda:/github/home/miniconda
+        - /usr/local/share/vcpkg:/github/home/vcpkg
+        - /home/runner/.cargo:/github/home/.cargo
+        - /home/runner/.rustup:/github/home/.rustup
+    steps:
+      - name: Install git
+        run: dnf install -y git
+        shell: bash
+
+      - name: Check out repository code
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # 6.0.2
+        with:
+          submodules: recursive
+
+      - uses: ./.github/actions/build-linux
+        with:
+          rocky-version: '9'
+          build-type: 'Release'
+          qt-version: '6.5.3'
+          cmake-version: '3.31.6'
+          python-version: '3.11.8'
+          vfx-platform: 'CY2025'
+          extra_repo: 'crb'
+
+      - name: Package
+        shell: bash
+        run: |
+          mv _install OpenRV-4.1.1-rocky9-CY2025
+          tar -czf OpenRV-4.1.1-rocky9-CY2025.tar.gz OpenRV-4.1.1-rocky9-CY2025
+
+      - name: Upload Linux build
+        uses: actions/upload-artifact@v4
+        with:
+          name: OpenRV-4.1.1-rocky9-CY2025
+          path: OpenRV-4.1.1-rocky9-CY2025.tar.gz
+          compression-level: 0
+          retention-days: 30

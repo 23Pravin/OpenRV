@@ -264,7 +264,7 @@ runs:
       run: |
         cmake --version
         export QT_HOME=/__w/OpenRV/OpenRV/deps/Qt/${{ inputs.qt-version}}/gcc_64
-        cmake -B _build -G "Ninja" -DCMAKE_BUILD_TYPE=${{ inputs.build-type }} -DRV_DEPS_QT_LOCATION=$QT_HOME -DRV_VFX_PLATFORM=${{ inputs.vfx-platform }}
+        cmake -B _build -G "Ninja" -DCMAKE_BUILD_TYPE=${{ inputs.build-type }} -DRV_DEPS_QT_LOCATION=$QT_HOME -DRV_VFX_PLATFORM=${{ inputs.vfx-platform }} ${RVB_FFMPEG_DECODERS:+"-DRV_FFMPEG_NON_FREE_DECODERS_TO_ENABLE=$RVB_FFMPEG_DECODERS"} ${RVB_FFMPEG_ENCODERS:+"-DRV_FFMPEG_NON_FREE_ENCODERS_TO_ENABLE=$RVB_FFMPEG_ENCODERS"}
       shell: bash
 
     - name: Build OpenRV dependencies
